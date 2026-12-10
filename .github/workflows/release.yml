@@ -1,0 +1,382 @@
+name: Verify and Publish
+
+# Verify changes to main.
+# Allow manual execution for release retries and playground deployments.
+on:
+  push:
+    branches: [main]
+
+  workflow_dispatch:
+
+# Apply least-privilege permissions by default.
+# Individual jobs request additional permissions where required.
+permissions:
+  contents: read
+
+# Use the same npm major version across all jobs and platforms.
+env:
+  NPM_VERSION: "12"
+
+# Serialize workflow runs for the same Git reference.
+# Do not interrupt a running workflow, particularly during publication.
+concurrency:
+  group: verify-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Build, test and verify the canonical release artifacts in a single
+  # controlled environment. Subsequent jobs consume these artifacts
+  # instead of building independent release candidates.
+  prepare-release:
+    name: Prepare verified release artifacts
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Use Linux and Node.js 24 as the canonical release environment.
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          check-latest: true
+          cache: npm
+
+      - name: Validate stable public release version
+        if: github.ref == 'refs/heads/main'
+        run: |
+          node --input-type=module <<'JS'
+          import { stableParts } from "./scripts/release/versions.mjs";
+          import { readJson, root } from "./scripts/shared/project.mjs";
+          stableParts((await readJson(new URL("package.json", root))).version);
+          JS
+
+      - name: Install npm
+        run: npm install --global npm@${{ env.NPM_VERSION }}
+
+      - name: Install locked dependencies
+        run: npm ci --include=dev
+
+      # Build the library and playground, execute tests, collect coverage
+      # information and prepare the release artifacts.
+      - name: Build, test with coverage and prepare verified artifacts
+        run: npm run release:prepare -- --coverage
+
+      # Retain coverage information even when an earlier step fails.
+      # Use the workflow attempt number to avoid collisions on retries.
+      - name: Retain coverage report
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: node-coverage-${{ github.run_attempt }}
+          path: artifacts/reports/coverage/
+          if-no-files-found: warn
+          retention-days: 7
+
+      # Validate the integrity of the generated release artifacts before
+      # making them available to downstream jobs.
+      - name: Verify release artifact integrity
+        run: node scripts/package/artifact.mjs
+
+      # Store the canonical npm release candidate for installation tests
+      # and eventual publication.
+      - name: Upload verified npm package
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-release
+          # A full rerun may replace the candidate; dependent jobs rerun too.
+          overwrite: true
+          path: artifacts/npm/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Store the canonical playground for browser testing and deployment.
+      # Preserve hidden files that may be required by the deployed site.
+      - name: Upload verified playground
+        uses: actions/upload-artifact@v7
+        with:
+          name: playground-site
+          overwrite: true
+          path: artifacts/playground/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Verify that the packaged library can be installed and executed
+  # independently of the source tree at the supported runtime floors.
+  # The canonical job already runs the full unit suite; repeat only runtime-sensitive tests.
+  minimum-runtime:
+    name: Installed package (${{ matrix.os }}, Node ${{ matrix.node }})
+    needs: prepare-release
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Exact minimum supported versions for each tested Node.js family.
+        os: [ubuntu-24.04]
+        node: ["22.22.3", "24.15.0", "26.0.0"]
+        # Additionally verify package installation on Windows.
+        include:
+          - os: windows-latest
+            node: "24.15.0"
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Use exact Node.js versions to verify the configured runtime floors.
+      # Disable dependency caching because this job tests the release archive.
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Install npm
+        run: npm install --global npm@${{ env.NPM_VERSION }}
+
+      # Consume the exact package prepared by the canonical release job.
+      - name: Download verified npm package
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-release
+          path: artifacts/npm
+
+      # Test the installed package rather than the original source code.
+      - name: Verify installed package compatibility
+        run: npm run test:installed -- --compatibility
+
+  # Verify the canonical playground across all major browser engines
+  # using Playwright.
+  browser:
+    name: Browser (${{ matrix.browser }})
+    needs: prepare-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          check-latest: true
+          cache: npm
+
+      - name: Install npm
+        run: npm install --global npm@${{ env.NPM_VERSION }}
+
+      - name: Install locked dependencies
+        run: npm ci --include=dev
+
+      # Test the same playground artifact that will be deployed to
+      # GitHub Pages.
+      - name: Download verified playground
+        uses: actions/download-artifact@v8
+        with:
+          name: playground-site
+          path: artifacts/playground
+
+      # Install only the browser engine required by this matrix job,
+      # including its operating system dependencies.
+      - name: Install browser and system dependencies
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run browser tests
+        run: npx --no-install playwright test --project=${{ matrix.browser }}
+
+      # Preserve browser test reports for troubleshooting, including
+      # reports generated by failed test executions.
+      - name: Retain browser test reports
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-${{ matrix.browser }}-report-${{ github.run_attempt }}
+          path: artifacts/reports/browser/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Publish the canonical npm package only after all verification jobs
+  # have completed successfully.
+  publish-npm:
+    name: Publish to npm
+    needs: [prepare-release, minimum-runtime, browser]
+
+    # Restrict publication to the official repository and its main branch.
+    # Never publish packages from pull request workflows or forks.
+    if: >-
+      github.repository == 'graffiti-ds/graffiti-media-kit' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    runs-on: ubuntu-24.04
+
+    # Prevent concurrent npm publications across workflow runs.
+    concurrency:
+      group: public-npm
+      cancel-in-progress: false
+
+    # Use a dedicated GitHub environment for npm trusted publishing.
+    environment: npm
+
+    # Allow OIDC authentication without storing a long-lived npm token.
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # No dependency installation or package rebuild is required.
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          check-latest: true
+          package-manager-cache: false
+
+      - name: Install npm with trusted publishing support
+        run: npm install --global npm@${{ env.NPM_VERSION }}
+
+      # Publish the exact archive that passed all verification stages.
+      - name: Download verified npm package
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-release
+          path: artifacts/npm
+
+      # Recheck artifact integrity and publish using short-lived
+      # credentials obtained through OIDC.
+      - name: Verify and publish archive using OIDC
+        run: npm run publish:public
+
+  # Prepare the Pages artifact independently of npm publication while the
+  # runtime and browser verification jobs run. Separating upload from
+  # deployment avoids the immediate artifact-listing visibility race.
+  prepare-playground-deployment:
+    name: Prepare GitHub Pages artifact
+    needs: prepare-release
+    if: >-
+      github.repository == 'graffiti-ds/graffiti-media-kit' &&
+      startsWith(github.ref, 'refs/heads/') &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+        )
+      )
+
+    runs-on: ubuntu-24.04
+
+    outputs:
+      artifact-name: ${{ steps.pages-name.outputs.name }}
+
+    steps:
+      - name: Download verified playground
+        uses: actions/download-artifact@v8
+        with:
+          name: playground-site
+          path: artifacts/playground
+
+      # Preserve the producer's attempt-specific name for deployment-only
+      # retries, which may have a different github.run_attempt value.
+      - name: Determine Pages artifact name
+        id: pages-name
+        shell: bash
+        run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: ${{ steps.pages-name.outputs.name }}
+          path: artifacts/playground
+          retention-days: 7
+
+  # Deploy the verified playground independently of npm publication.
+  # Automatic deployments originate from main; manual deployments may
+  # originate from any branch.
+  deploy-playground:
+    name: Deploy playground to GitHub Pages
+    needs: [prepare-playground-deployment, minimum-runtime, browser]
+
+    # Restrict deployments to the official repository and branch references.
+    # Exclude pull request workflows and automatic deployments from
+    # development branches.
+    if: >-
+      github.repository == 'graffiti-ds/graffiti-media-kit' &&
+      startsWith(github.ref, 'refs/heads/') &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+        )
+      )
+
+    runs-on: ubuntu-24.04
+
+    # Prevent concurrent deployments to the same GitHub Pages site.
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+
+    # Grant only the additional permissions required for Pages deployment.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    # Associate the deployment with the GitHub Pages environment and
+    # expose the deployed site URL in the workflow interface.
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      # Check whether the workflow commit is still the latest commit
+      # on its originating branch.
+      #
+      # This prevents an outdated workflow from deploying an older
+      # playground after a newer commit has already been pushed.
+      - name: Check current branch revision
+        id: revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(git ls-remote --exit-code \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+            "$GITHUB_REF" | cut -f1)
+          [[ "$current" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Skipping stale playground deployment."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Deploy only if the workflow commit is still the current branch
+      # revision. Reference the exact Pages artifact created above.
+      - name: Deploy to GitHub Pages
+        if: steps.revision.outputs.deploy == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.prepare-playground-deployment.outputs.artifact-name }}

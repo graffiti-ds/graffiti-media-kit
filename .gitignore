@@ -1,0 +1,9 @@
+.DS_Store
+.idea/
+.vscode/
+artifacts/
+dist/
+node_modules/
+*.tgz
+*.log
+*.zip

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Graffiti.MediaKit</title>
+  <!-- Paths are relative to the generated site root, where the build copies this document. -->
+  <link rel="stylesheet" href="./playground/style.css">
+</head>
+
+<body>
+  <!-- Element IDs form the DOM contract declared in playground/types.d.ts. Keep them synchronized. -->
+  <main class="app">
+    <header>
+      <h1>Graffiti.MediaKit</h1>
+      <p class="subtitle">This is a playground for <a
+          href="https://github.com/graffiti-ds/graffiti-media-kit">Graffiti.MediaKit</a>. Explore native browser media
+        acquisition, recording and speech recognition.</p>
+    </header>
+    <nav class="section-nav" aria-label="Playground sections">
+      <a href="#cap-heading">Capabilities</a><a href="#files-heading">Files</a><a href="#runtime-heading">Runtime
+        checks</a><a href="#camera-heading">Camera</a><a href="#audio-heading">Audio</a><a
+        href="#speech-heading">Speech</a><a href="#diagnostics-heading">Diagnostics</a>
+    </nav>
+    <section class="card" aria-labelledby="cleanup-heading">
+      <h2 id="cleanup-heading">Session cleanup</h2>
+      <p class="hint">Stop hardware, discard pending operations and release preview URLs. You can start again afterward.
+      </p>
+      <button id="cleanup">Release all resources</button>
+      <p id="status" role="status">Ready.</p>
+    </section>
+    <div class="playground-grid">
+      <section class="card" aria-labelledby="cap-heading">
+        <h2 id="cap-heading" tabindex="-1">Browser capabilities</h2>
+        <p class="hint">Inspection does not request permissions or activate devices. Native camera and photo library
+          picker availability cannot be guaranteed.</p>
+        <div class="actions"><button id="refresh">Refresh capabilities and devices</button></div>
+        <dl id="capabilities" class="capabilities"></dl>
+        <p id="permissions" class="hint" aria-live="polite"></p>
+        <p id="formats" class="hint"></p>
+      </section>
+      <section class="card" aria-labelledby="files-heading">
+        <h2 id="files-heading" tabindex="-1">File and media acquisition</h2>
+        <p class="hint">Use one attachment action to let your operating system choose the available sources.
+          Separate actions may still open a native source menu. Nothing is uploaded.</p>
+        <div class="field"><label for="file-strategy">Selection strategy</label><select id="file-strategy">
+            <option value="native">Native (one attachment action)</option>
+            <option value="separate">Separate acquisition actions</option>
+          </select></div>
+        <div class="fields-two">
+          <div class="field"><label for="accept">Accepted file types (optional)</label><input id="accept"
+              placeholder="image/*,.pdf"></div>
+          <div class="field" id="capture-preference" hidden><label for="facing">Preferred camera</label><select
+              id="facing">
+              <option value="environment">Rear-facing</option>
+              <option value="user">Front-facing</option>
+            </select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="multiple" checked> Allow multiple files</label>
+        <div class="actions"><button id="attachments">Add attachments</button><button id="files" hidden>Select
+            files</button><button id="media" hidden>Select photos or
+            videos</button><button id="native-photo" hidden>Request native camera</button><button
+            id="cancel-picker">Cancel
+            pending selection</button></div>
+        <div class="field">
+          <label for="transfer-target">Paste or drop files</label>
+          <textarea id="transfer-target" rows="3" aria-describedby="transfer-hint"
+            placeholder="Paste a screenshot or drop files here"></textarea>
+          <p id="transfer-hint" class="hint">Text can be pasted normally. File type and multiple-file picker hints above
+            do not filter pasted or dropped files.</p>
+        </div>
+        <div class="actions"><button id="clear-files">Clear selection</button></div>
+        <output id="file-output" class="result" aria-live="polite">No files selected.</output>
+      </section>
+      <section class="card wide" aria-labelledby="runtime-heading">
+        <h2 id="runtime-heading" tabindex="-1">Runtime diagnostics</h2>
+        <p class="hint">Check actual operation independently of browser API exposure. Results describe the current
+          environment, not permanent capabilities. Hardware checks may request permission and briefly activate the
+          selected camera or microphone. Stop other media sessions first.</p>
+        <div class="runtime-grid">
+          <div class="result-item">
+            <h3>Web Audio</h3>
+            <p class="hint">Verify the processing clock without accessing the microphone or producing sound.</p>
+            <button id="probe-audio" disabled>Test audio runtime</button>
+            <output id="probe-audio-result" class="result" aria-live="polite">Not checked.</output>
+          </div>
+          <div class="result-item">
+            <h3>Microphone</h3>
+            <p class="hint">Verify acquisition using the microphone selected in Audio recording.</p>
+            <button id="probe-microphone" disabled>Test microphone</button>
+            <output id="probe-microphone-result" class="result" aria-live="polite">Not checked.</output>
+          </div>
+          <div class="result-item">
+            <h3>Camera</h3>
+            <p class="hint">Verify acquisition using the device and facing direction selected in Live camera.</p>
+            <label class="check"><input type="checkbox" id="probe-camera-frames"> Verify first frame</label>
+            <button id="probe-camera" disabled>Test camera</button>
+            <output id="probe-camera-result" class="result" aria-live="polite">Not checked.</output>
+          </div>
+        </div>
+        <div class="actions"><button id="probe-cancel" disabled>Cancel runtime check</button></div>
+        <p class="hint">Cancellation stops waiting; a native permission prompt may remain open. Speech is verified
+          through the language checks and explicit recognition session below.</p>
+      </section>
+      <section class="card" aria-labelledby="camera-heading">
+        <h2 id="camera-heading" tabindex="-1">Live camera</h2>
+        <div class="field"><label for="live-facing">Preferred live camera</label><select id="live-facing">
+            <option value="environment">Rear-facing</option>
+            <option value="user">Front-facing</option>
+          </select></div>
+        <div class="field"><label for="camera-device">Camera</label><select id="camera-device">
+            <option value="">Default camera</option>
+          </select></div>
+        <div class="fields-two">
+          <div class="field"><label for="photo-method">Still capture method</label><select id="photo-method">
+              <option value="auto">Automatic (native if available)</option>
+              <option value="native">Native still exposure</option>
+              <option value="frame">Video frame</option>
+            </select></div>
+          <div class="field"><label for="photo-mime">Image format</label><select id="photo-mime">
+              <option value="">Default / native format</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/png">PNG</option>
+              <option value="image/webp">WebP</option>
+            </select></div>
+          <div class="field"><label for="photo-width">Maximum width (optional)</label><input id="photo-width"
+              type="number" min="1" placeholder="Original"></div>
+          <div class="field"><label for="photo-height">Maximum height (optional)</label><input id="photo-height"
+              type="number" min="1" placeholder="Original"></div>
+          <div class="field"><label for="photo-quality">Encoding quality (optional, 0–1)</label><input
+              id="photo-quality" type="number" min="0" max="1" step="0.1" placeholder="Browser default"></div>
+        </div>
+        <div class="actions"><button class="primary" id="camera-start">Start camera</button><button
+            id="camera-stop">Stop
+            camera</button><button id="camera-photo">Capture still image</button></div>
+        <output id="camera-state" aria-live="polite" class="result">idle</output>
+        <p class="hint">Camera health: <output id="camera-health" aria-live="polite">Not established</output></p>
+        <output id="camera-settings" class="result">No active camera settings.</output>
+        <video id="preview" muted autoplay playsinline aria-label="Live camera preview"></video>
+        <div class="actions"><button id="probe-video" disabled>Verify preview frames</button></div>
+        <output id="probe-video-result" class="result" aria-live="polite">Not checked.</output>
+        <div id="photo-result" hidden><img id="photo" alt="Captured still image"><a id="photo-download"
+            download>Download
+            image</a>
+          <p id="photo-details" class="hint"></p>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="audio-heading">
+        <h2 id="audio-heading" tabindex="-1">Audio recording</h2>
+        <p class="hint">Record locally, with no transcoding. The level meter borrows the recorder's microphone stream.
+        </p>
+        <div class="fields-two">
+          <div class="field"><label for="mic-device">Microphone</label><select id="mic-device">
+              <option value="">Default microphone</option>
+            </select></div>
+          <div class="field"><label for="mime">Recording format</label><select id="mime">
+              <option value="">Automatic</option>
+            </select></div>
+          <div class="field"><label for="format-policy">Format fallback</label><select id="format-policy">
+              <option value="required">Require selected format</option>
+              <option value="preferred">Prefer selected format</option>
+            </select></div>
+          <div class="field"><label for="duration">Duration limit (seconds)</label><input id="duration" type="number"
+              min="1" max="3600" value="60"></div>
+          <div class="field"><label for="size">Size limit (MiB)</label><input id="size" type="number" min="1" max="200"
+              value="10"></div>
+        </div>
+        <div class="actions"><button class="primary" id="record-start">Record</button><button
+            id="record-pause">Pause</button><button id="record-resume">Resume</button><button id="record-stop">Stop and
+            save</button><button id="record-cancel">Discard</button></div>
+        <output id="record-state" class="result" aria-live="polite">idle</output>
+        <p class="hint">Recording health: <output id="record-health" aria-live="polite">Not established</output></p>
+        <p id="record-progress" class="hint">0.0 s · 0 bytes</p>
+        <output id="mic-settings" class="result">No active microphone settings.</output>
+        <h3>Microphone level</h3>
+        <p class="hint">Monitoring health: <output id="monitor-health" aria-live="polite">Not established</output></p>
+        <label for="level">RMS amplitude</label><meter id="level" min="0" max="1" value="0"></meter>
+        <p id="level-output" class="hint">Not monitoring.</p>
+        <canvas id="live-waveform" width="640" height="80" class="waveform" aria-hidden="true"></canvas>
+        <div class="actions"><button id="level-start">Monitor only</button><button id="level-resume">Resume
+            monitoring</button><button id="level-stop">Stop
+            monitoring</button></div>
+        <div id="audio-result" hidden><audio id="playback" controls aria-label="Recorded audio playback"></audio><a
+            id="audio-download" download>Download
+            recording</a>
+          <div class="actions"><button id="decode-waveform">Generate recorded waveform</button></div>
+          <canvas id="recorded-waveform" width="640" height="100" class="waveform" aria-hidden="true"></canvas>
+          <p id="waveform-status" class="hint" aria-live="polite">No waveform generated.</p>
+        </div>
+      </section>
+      <section class="card wide" aria-labelledby="speech-heading">
+        <h2 id="speech-heading" tabindex="-1">Speech recognition</h2>
+        <p class="hint">Speech recognition returns text, not an audio file. Local-only is the default. Browser-default
+          or
+          authorized fallback may send microphone audio to a browser-operated service.</p>
+        <div class="fields-two">
+          <div class="field"><label for="lang">Recognition language (BCP 47)</label><input id="lang" value="en-US"
+              spellcheck="false"></div>
+          <div class="field"><label for="speech-quality">Recognition quality</label><select id="speech-quality">
+              <option value="command">Command — short voice commands</option>
+              <option value="dictation" selected>Dictation — text input</option>
+              <option value="conversation">Conversation — conversational speech</option>
+            </select></div>
+          <div class="field"><label for="policy">Processing policy</label><select id="policy">
+              <option value="local-only">Local only</option>
+              <option value="local-preferred">Prefer local</option>
+              <option value="browser-default">Browser default (may be remote)</option>
+            </select></div>
+        </div>
+        <label class="check"><input id="remote" type="checkbox"> Authorize remote fallback for this session</label>
+        <label class="check"><input id="continuous" type="checkbox" checked> Continuous recognition</label>
+        <label class="check"><input id="interim" type="checkbox" checked> Show interim results</label>
+        <div class="fields-two">
+          <div class="field"><label for="speech-duration">Maximum session duration (seconds, optional)</label>
+            <input id="speech-duration" type="number" min="1" max="86400" placeholder="No limit">
+          </div>
+          <div class="field"><label for="speech-restarts">Automatic restarts after normal ends</label>
+            <input id="speech-restarts" type="number" min="0" max="100" step="1" value="0">
+          </div>
+        </div>
+        <div class="field"><label for="speech-restart-delay">Restart delay (ms)</label>
+          <input id="speech-restart-delay" type="number" min="100" max="60000" step="1" value="250">
+        </div>
+        <p class="hint">Restarts require continuous recognition, are opt-in and retain the original processing mode.
+          Errors never restart automatically.</p>
+        <h3>Local language resources</h3>
+        <p class="hint">Availability may differ by language and recognition quality. Checks do not activate the
+          microphone.
+          Language packs are installed only on request. Older browser implementations may ignore the quality preference.
+        </p>
+        <output id="language-overview" class="result" aria-live="polite">Not checked.</output>
+        <div class="actions"><button id="language-check">Check availability</button><button id="language-install"
+            disabled>Install selected language pack</button></div>
+        <output id="language-status" class="result" aria-live="polite">Not checked.</output>
+        <div class="actions"><button class="primary" id="speech-start">Start recognition</button><button
+            id="speech-stop">Stop</button><button id="speech-cancel">Cancel</button></div>
+        <output id="speech-state" class="result" aria-live="polite">idle</output>
+        <p class="hint">Recognition health: <output id="speech-health" aria-live="polite">Not established</output></p>
+        <output id="speech-activity" class="result" aria-live="polite">No activity.</output>
+        <output id="speech-termination" class="result" aria-live="polite">No completed session.</output>
+        <label for="speech-delta">Latest finalized text (incremental)</label><textarea id="speech-delta" readonly
+          rows="2"></textarea>
+        <label for="final">Final transcript</label><textarea id="final" readonly rows="4"></textarea>
+        <label for="partial">Interim transcript</label><textarea id="partial" readonly rows="2"></textarea>
+      </section>
+      <section class="card wide" aria-labelledby="diagnostics-heading">
+        <h2 id="diagnostics-heading" tabindex="-1">Live diagnostics</h2>
+        <p class="hint">The latest 200 events are kept in memory. Reports include capability flags, permission states
+          and selected lifecycle, health and runtime check metadata, not media contents, transcripts, filenames, device
+          identifiers or native
+          error messages. Review the report before sharing.</p>
+        <div class="diagnostic-toolbar">
+          <div class="field"><label for="diagnostic-filter">Filter event source</label><select id="diagnostic-filter">
+              <option value="all">All events</option>
+              <option value="playground">Playground</option>
+              <option value="devices">Devices</option>
+              <option value="runtime">Runtime checks</option>
+              <option value="files">Files</option>
+              <option value="camera">Camera</option>
+              <option value="record">Recorder</option>
+              <option value="monitor">Level monitor</option>
+              <option value="speech">Speech</option>
+            </select></div>
+          <div class="actions"><button id="diagnostic-clear">Clear history</button><button
+              id="diagnostic-export">Download JSON report</button></div>
+        </div>
+        <p id="diagnostic-count" class="hint">No events yet.</p>
+        <ol id="diagnostic-events" class="event-list" role="list" tabindex="0"
+          aria-label="Diagnostic event history, newest first">
+        </ol>
+        <p id="diagnostic-status" role="status" class="hint">Exports always include all retained events, regardless of
+          filter. Clearing keeps the latest capability and permission snapshots.</p>
+      </section>
+    </div>
+    <footer>Media access requires your permission. Speech recognition may use a browser service if remote processing is
+      enabled.</footer>
+  </main>
+  <script type="module" src="./playground/scripts/main.js"></script>
+</body>
+
+</html>

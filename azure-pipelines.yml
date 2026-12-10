@@ -1,0 +1,231 @@
+# Automatically verify changes to the develop branch.
+# Other branches can be processed through manual pipeline execution.
+trigger:
+  branches:
+    include:
+      - develop
+
+# Use Linux for internal verification; GitHub Actions owns cross-platform and browser tests.
+pool:
+  vmImage: "ubuntu-24.04"
+
+# Centralize runtime versions and the GitHub repository location.
+variables:
+  - name: "node.version"
+    value: "24.x"
+  - name: "npm.version"
+    value: "12"
+  - name: "github.repository"
+    value: "https://github.com/graffiti-ds/graffiti-media-kit.git"
+
+stages:
+  # Verify the source code and prepare branch-specific release artifacts.
+  #
+  # develop: Verify the source code and npm package.
+  # features/*: Prepare a uniquely versioned internal npm candidate.
+  # main: Verify the library and npm package before synchronization to GitHub.
+  - stage: Verify
+    displayName: "Verify and prepare internal candidate"
+    jobs:
+      # Use Linux and Node.js 24 as the canonical verification environment.
+      - job: Linux
+        displayName: "Linux / Node.js 24"
+        steps:
+          # Use a shallow checkout because verification does not require
+          # the complete Git history.
+          - checkout: self
+            fetchDepth: 1
+
+          - task: UseNode@1
+            inputs:
+              version: "$(node.version)"
+
+          # Use the same npm major version as the GitHub Actions workflow.
+          - script: npm install --global npm@$(npm.version)
+            displayName: "Install npm"
+
+          # Install dependencies reproducibly using the committed lock file.
+          - script: npm ci --include=dev
+            displayName: "Install locked dependencies"
+
+          # Assign a unique internal package version to feature branch builds.
+          # Include build and retry identifiers to avoid version collisions.
+          - script: node scripts/release/version-internal.mjs
+            displayName: "Assign internal candidate version"
+            condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/heads/features/'))
+            env:
+              BUILD_BUILDID: $(Build.BuildId)
+              SYSTEM_STAGEATTEMPT: $(System.StageAttempt)
+              SYSTEM_JOBATTEMPT: $(System.JobAttempt)
+
+          # Run the same canonical quality gate as GitHub Actions, without playground
+          # assembly or coverage reporting, which belong to the public workflow.
+          - script: npm run check
+            displayName: "Build, test and verify npm archive"
+
+          # Recheck the archive identity and integrity on every verified branch, as on GitHub.
+          - script: node scripts/package/artifact.mjs
+            displayName: "Verify release artifact integrity"
+
+          # Expose the feature candidate version and artifact name as output variables
+          # for the downstream publication stage.
+          - bash: |
+              set -euo pipefail
+              version=$(node -p "require('./package.json').version")
+              echo "##vso[task.setvariable variable=version;isOutput=true]$version"
+              echo "##vso[task.setvariable variable=artifact;isOutput=true]internal-npm-$(System.StageAttempt)-$(System.JobAttempt)"
+            name: candidate
+            displayName: "Record verified candidate identity"
+            condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/heads/features/'))
+
+          # Retain the verified npm archive for internal publication.
+          # The publication stage consumes this exact archive rather
+          # than building another release candidate.
+          - task: PublishPipelineArtifact@1
+            displayName: "Store verified internal npm archive"
+            condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/heads/features/'))
+            inputs:
+              targetPath: "artifacts/npm"
+              artifact: "internal-npm-$(System.StageAttempt)-$(System.JobAttempt)"
+
+  # Synchronize the verified main branch to the public GitHub repository.
+  # The resulting GitHub push triggers the public verification and
+  # release workflow, including npm publication and Pages deployment.
+  - stage: MirrorToGitHub
+    displayName: "Mirror main to GitHub"
+    dependsOn: Verify
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+    # Load GitHub authentication credentials only for this stage.
+    variables:
+      - group: "github-config"
+
+    jobs:
+      - job: Sync
+        steps:
+          # Fetch the complete Git history and tags to support
+          # synchronization of commits and reachable annotated tags.
+          - checkout: self
+            fetchDepth: 0
+            fetchTags: true
+
+          # Authenticate using a temporary HTTP authorization header.
+          # Keep credentials out of the repository URL and persistent
+          # Git configuration.
+          - task: PowerShell@2
+            displayName: "Push verified main and reachable annotated tags"
+            env:
+              PAT: $(PAT)
+              GITHUB_REPOSITORY: $(github.repository)
+            inputs:
+              targetType: inline
+              pwsh: true
+              script: |
+                $ErrorActionPreference = 'Stop'
+                $credentials = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("x-access-token:$env:PAT"))
+                $env:GITHUB_AUTH_HEADER = "Authorization: Basic $credentials"
+
+                try {
+                  # Push only the verified commit to main and include
+                  # reachable annotated tags. Do not force-push or
+                  # synchronize unrelated branches or lightweight tags.
+                  git --config-env=http.extraHeader=GITHUB_AUTH_HEADER push --follow-tags $env:GITHUB_REPOSITORY HEAD:refs/heads/main
+
+                  if ($LASTEXITCODE -ne 0) { throw "GitHub push failed ($LASTEXITCODE)." }
+                }
+                finally {
+                  # Remove the temporary authorization header even
+                  # when the Git push fails.
+                  Remove-Item Env:GITHUB_AUTH_HEADER -ErrorAction SilentlyContinue
+                }
+
+  # Publish verified feature branch candidates to Azure Artifacts.
+  # Internal publication is independent of the public npm release process.
+  - stage: PublishInternal
+    displayName: "Publish verified Azure Artifacts package"
+    dependsOn: Verify
+    condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/heads/features/'))
+
+    # Serialize internal package publications across pipeline runs.
+    lockBehavior: sequential
+
+    variables:
+      # Load internal registry configuration only for this stage.
+      - group: "azure-artifacts-config"
+
+      # Retrieve the exact candidate identity from the verification stage.
+      - name: internal.version
+        value: $[ stageDependencies.Verify.Linux.outputs['candidate.version'] ]
+
+      - name: internal.artifact
+        value: $[ stageDependencies.Verify.Linux.outputs['candidate.artifact'] ]
+
+    jobs:
+      - job: Publish
+        displayName: "Publish internal npm package"
+        steps:
+
+          # Retrieve the release scripts from the verified revision.
+          - checkout: self
+            fetchDepth: 1
+
+          - task: UseNode@1
+            inputs:
+              version: "$(node.version)"
+
+          - script: npm install --global npm@$(npm.version)
+            displayName: "Install npm"
+
+          # Download the exact candidate produced by the verification
+          # stage, including its associated integrity information.
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download exact verified candidate"
+            inputs:
+              buildType: current
+              artifactName: "$(internal.artifact)"
+              targetPath: "$(Build.SourcesDirectory)/artifacts/npm"
+
+          # Validate the configured registry URL and create an isolated
+          # temporary npm configuration with restrictive permissions.
+          # Do not modify the repository's npm configuration.
+          - bash: |
+              set -euo pipefail
+              umask 077
+              registry=$(node --input-type=module -e 'import { internalRegistry } from "./scripts/release/publish-internal.mjs"; console.log(internalRegistry(process.env.AZA_REGISTRY_URL))')
+              printf 'registry=%s\n' "$registry" > "$AGENT_TEMPDIRECTORY/graffiti-azure.npmrc"
+            displayName: "Create validated temporary npm configuration"
+            env:
+              AZA_REGISTRY_URL: $(AZA_REGISTRY_URL)
+
+          # Authenticate the temporary npm configuration against
+          # the Azure Artifacts feed using the pipeline identity
+          # or configured service credentials.
+          - task: npmAuthenticate@0
+            displayName: "Authenticate Azure Artifacts npm feed"
+            inputs:
+              workingFile: "$(Agent.TempDirectory)/graffiti-azure.npmrc"
+
+          # Verify the archive and expected package version before
+          # publication. Confirm that the published candidate is
+          # available in the internal registry.
+          #
+          # Publish the verified archive without rebuilding it or
+          # installing project dependencies.
+          - script: npm run publish:internal
+            displayName: "Verify, publish and confirm internal candidate"
+            env:
+              INTERNAL_PACKAGE_VERSION: $(internal.version)
+              AZA_REGISTRY_URL: $(AZA_REGISTRY_URL)
+              NPM_CONFIG_USERCONFIG: $(Agent.TempDirectory)/graffiti-azure.npmrc
+              NPM_CONFIG_REGISTRY: $(AZA_REGISTRY_URL)
+
+          # Remove the temporary npm configuration and its credentials
+          # regardless of the publication result.
+          - task: PowerShell@2
+            displayName: "Remove temporary npm configuration"
+            condition: always()
+            inputs:
+              targetType: inline
+              pwsh: true
+              script: |
+                Remove-Item (Join-Path $env:AGENT_TEMPDIRECTORY 'graffiti-azure.npmrc') -ErrorAction SilentlyContinue

@@ -1,0 +1,590 @@
+/*------------------------------------------------------------
+ *  Graffiti.MediaKit Playground
+ *------------------------------------------------------------*/
+
+/* Shared playground stylesheet.
+   Native HTML controls and all demonstration modules use the same tokens and responsive layout.
+   Keep presentation here; JavaScript coordinates state and renders dynamic content. */
+
+/* Theme and typography.
+   Define shared color tokens and use system fonts. The color scheme follows
+   the operating system preference and also applies to native browser controls. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #f6f7f9;
+  --surface: #fff;
+  --text: #18181b;
+  --muted: #65656e;
+  --border: #e4e4e7;
+  --control-border: #76767e;
+  --primary: #18181b;
+  --primary-text: #fff;
+  --focus: #2563eb;
+  --radius-control: 8px;
+  --radius-card: 14px;
+  --section-gap: 20px;
+  --field-gap: 12px;
+
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    "Noto Sans",
+    "Liberation Sans",
+    Arial,
+    sans-serif,
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Segoe UI Symbol",
+    "Noto Color Emoji";
+
+  line-height: 1.5;
+}
+
+/* Dark mode.
+   Override the shared color tokens without duplicating component styles. */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --surface: #18181b;
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --border: #3f3f46;
+    --control-border: #81818b;
+    --primary: #f4f4f5;
+    --primary-text: #18181b;
+    --focus: #60a5fa;
+  }
+}
+
+/* Base styles.
+   Include padding and borders in element dimensions and apply the shared
+   page background and foreground colors. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Application layout.
+   Center the application within a bounded content area while preserving
+   horizontal spacing on smaller screens and accommodate the two-column dashboard. */
+
+.app {
+  width: min(1200px, calc(100% - 32px));
+  margin: 56px auto;
+}
+
+header {
+  margin-bottom: 24px;
+}
+
+/* Headings and secondary text.
+   Establish a consistent typographic hierarchy for the application title,
+   section headings, descriptions and supporting information. */
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 30px;
+  letter-spacing: -.035em;
+  font-weight: 680;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 680;
+}
+
+h3 {
+  font-size: 15px;
+  margin-top: var(--section-gap);
+}
+
+.subtitle,
+#status,
+footer {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.subtitle {
+  margin: 0;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  margin: 8px 0 16px;
+}
+
+#status {
+  margin: 4px 0 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Section navigation.
+   Provide compact, wrapping links to individual playground sections and
+   use the shared accent color for navigation and download links. */
+
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-block: 16px 22px;
+}
+
+.subtitle a,
+.section-nav a,
+a[download] {
+  color: var(--focus);
+  text-underline-offset: 3px;
+}
+
+.section-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* Cards.
+   Group related controls and results in visually separated surfaces. */
+
+.card {
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.card + .card {
+  margin-top: var(--section-gap);
+}
+
+/* Leave space above section headings when navigating to an anchor.
+   Add spacing before form fields in cards without an introductory paragraph. */
+
+.card h2 {
+  scroll-margin-top: 16px;
+}
+
+.card > h2 + .field {
+  margin-top: 12px;
+}
+
+/* Playground grid.
+   Arrange independent demonstrations in two equal columns. Allow cards
+   to shrink without overflowing and support full-width sections. */
+
+.playground-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--section-gap);
+  margin-top: var(--section-gap);
+  align-items: start;
+}
+
+.playground-grid .card {
+  min-width: 0;
+  margin: 0;
+}
+
+.playground-grid .wide {
+  grid-column: 1 / -1;
+}
+
+/* Form layout.
+   Arrange related fields in equal-width columns and keep labels,
+   controls and supporting content vertically aligned. */
+
+.fields-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--field-gap);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 12px;
+}
+
+label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Form controls.
+   Use consistent dimensions, typography and surface colors, with a stronger
+   control border than the decorative card border. */
+
+input,
+select,
+button,
+textarea {
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Checkboxes.
+   Align native checkboxes with their labels and override the shared
+   input dimensions to preserve a compact square appearance. */
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin: 10px 0;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--focus);
+  flex: 0 0 auto;
+}
+
+/* Text areas.
+   Use the shared input appearance for editable text and the result surface
+   for read-only recognition transcripts. Allow vertical resizing. */
+
+textarea {
+  display: block;
+  resize: vertical;
+  margin: 8px 0;
+}
+
+.field textarea {
+  margin: 0;
+}
+
+textarea[readonly] {
+  background: var(--bg);
+}
+
+/* Buttons.
+   Distinguish primary actions and provide visual feedback for hover
+   and disabled states. */
+
+button {
+  cursor: pointer;
+  font-weight: 650;
+  padding-inline: 17px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+button.primary {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+
+button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(.94);
+}
+
+/* Keyboard focus.
+   Preserve a clearly visible focus indicator whenever the browser
+   determines that one is appropriate. */
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Action groups.
+   Arrange related buttons in a wrapping horizontal row without
+   requiring them to expand to equal widths. Longer labels wrap on narrow screens. */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0 12px;
+}
+
+.actions button {
+  flex: 0 1 auto;
+}
+
+/* Capability information.
+   Present capability names and their corresponding values in a compact
+   two-column description list. */
+
+.capabilities {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 6px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.capabilities dd {
+  margin: 0;
+  text-align: end;
+  font-weight: 600;
+}
+
+/* Result and media surfaces.
+   Share the inset surface treatment across results, previews and diagnostics. */
+
+.result,
+video,
+#photo,
+.waveform,
+.runtime-grid .result-item,
+.event-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+/* Operation results retain line breaks and wrap long values. */
+
+.result {
+  display: block;
+  padding: 10px 12px;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}
+
+/* Camera and image previews.
+   Fit video streams and captured images into the available content
+   width without cropping or exceeding the maximum preview height. */
+
+video,
+#photo {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  margin: 12px 0;
+}
+
+video {
+  aspect-ratio: 16 / 9;
+}
+
+/* Audio playback and level indicators.
+   Use the available content width for native audio controls and meters. */
+
+audio,
+meter {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Audio waveform.
+   Provide a responsive drawing surface for visualizing audio samples
+   using the shared accent color. */
+
+.waveform {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 8px 0;
+  color: var(--focus);
+}
+
+/* Keep layout independent of the waveform canvas backing-store dimensions.
+   The waveform view adjusts backing-store pixels for display density without changing these
+   CSS aspect ratios, avoiding layout changes when the canvas is redrawn. */
+#live-waveform {
+  aspect-ratio: 8 / 1;
+}
+
+#recorded-waveform {
+  aspect-ratio: 32 / 5;
+}
+
+/* Diagnostic toolbar.
+   Arrange diagnostic filters and actions in a wrapping row, aligning
+   controls along their lower edges. */
+
+.diagnostic-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--field-gap);
+}
+
+.diagnostic-toolbar .field {
+  flex: 1 1 180px;
+  max-width: min(300px, 100%);
+  margin: 0;
+}
+
+.diagnostic-toolbar .actions {
+  margin: 0;
+}
+
+/* Runtime check cards use the same inset surfaces as other diagnostic results. */
+.runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--field-gap);
+  margin-top: 16px;
+}
+
+.runtime-grid .result-item {
+  min-width: 0;
+  padding: 12px;
+}
+
+.runtime-grid h3 {
+  margin: 0;
+}
+
+.runtime-grid .result {
+  margin-bottom: 0;
+}
+
+/* Diagnostic event history.
+   Present recorded events in a bounded, independently scrollable list
+   to prevent growing diagnostic output from expanding the dashboard. */
+
+.event-list {
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+  max-height: 340px;
+  overflow: auto;
+}
+
+/* Display an empty-state message when no diagnostic events are available. */
+
+.event-list:empty::before {
+  content: "No recorded events.";
+  display: block;
+  padding: 12px;
+  color: var(--muted);
+}
+
+/* Separate event timestamps from their descriptions and details. */
+
+.event-list li {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.event-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* Use tabular numerals to keep timestamps and numeric details aligned. */
+
+.event-time,
+.event-details {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-details {
+  display: block;
+}
+
+/* Application footer. */
+
+footer {
+  margin-top: var(--section-gap);
+  text-align: center;
+  font-size: 12px;
+}
+
+/* Visibility.
+   Ensure that component display rules cannot override the hidden attribute. */
+
+[hidden] {
+  display: none !important;
+}
+
+/* Responsive layout.
+   Switch the playground dashboard to a single column when the available
+   width is insufficient for two independent demonstrations. */
+
+@media (max-width: 860px) {
+  .playground-grid,
+  .runtime-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Compact layout.
+   Reduce application spacing, card padding and diagnostic list dimensions.
+   Stack form fields vertically to preserve readability on narrow screens. */
+
+@media (max-width: 560px) {
+  .app {
+    margin: 28px auto;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  /* Keep form text readable and reduce focus zoom on mobile Safari. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .fields-two {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .diagnostic-toolbar .field {
+    max-width: 100%;
+  }
+
+  .event-list li {
+    grid-template-columns: 68px minmax(0, 1fr);
+    padding: 8px;
+  }
+}
